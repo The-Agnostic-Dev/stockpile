@@ -88,21 +88,44 @@ async function fillField(page: Page, names: string[], labels: RegExp[], value: s
   throw new Error(`Could not find input ${names.join(' or ')}`)
 }
 
-async function editPrice(page: Page, productName: string, price: number) {
+function nairaPattern(amount: number) {
+  return new RegExp(`₦\\s?${amount.toLocaleString('en-US')}(?:\\.00)?`)
+}
+
+async function readPrice(page: Page) {
+  const text = await page.getByText(/₦\s?[\d,]+(?:\.\d{2})?/).first().innerText()
+  return Number(text.replace(/[^\d.]/g, ''))
+}
+
+async function readSellable(page: Page) {
+  const pattern = /(\d+)\s*(?:available|sellable)|(?:available|sellable)\D*(\d+)/i
+  const text = await page.getByText(pattern).first().innerText()
+  const match = text.match(pattern)
+  if (!match) throw new Error(`Could not read sellable count from ${text}`)
+  return Number(match[1] ?? match[2])
+}
+
+async function editPrice(page: Page, productName: string) {
   await openProduct(page, productName)
+  const price = (await readPrice(page)) + 20
   await page.getByRole('button', { name: /edit/i }).first().click()
   await fillField(page, ['price', 'priceNaira'], [/^price/i, /price/i], String(price))
   await page.getByRole('button', { name: /^save/i }).first().click()
+  await expect(page.getByText(nairaPattern(price)).first()).toBeVisible()
+  return price
 }
 
 async function receiveStock(page: Page, productName: string, qty: number) {
   await openProduct(page, productName)
+  const sellable = (await readSellable(page)) + qty
   await fillField(page, ['batchNo'], [/batch number/i, /batch no/i, /batch/i], `QA-${Date.now()}`)
   await fillField(page, ['expiryDate'], [/expiry/i], '2031-12-31')
   await fillField(page, ['qty', 'quantity'], [/quantity/i], String(qty))
   await fillField(page, ['costNaira', 'cost', 'costKobo'], [/cost/i], '100')
   await page.getByRole('button', { name: /receive/i }).first().click()
   await expect(page.getByText(/received/i).first()).toBeVisible()
+  await expect.poll(() => readSellable(page)).toBe(sellable)
+  return sellable
 }
 
 async function searchCounter(page: Page, query: string) {
@@ -114,15 +137,25 @@ test('Counter shows a changed price and received stock without a reload', async 
   test.setTimeout(60_000)
 
   await signIn(page)
+  await page.waitForLoadState('load')
+  let pageLoads = 0
+  page.on('load', () => {
+    pageLoads += 1
+  })
 
-  await editPrice(page, 'Indomie Chicken 70g', 270)
+  const price = await editPrice(page, 'Indomie Chicken 70g')
   await clickNav(page, 'Counter')
   await searchCounter(page, 'Indomie Chicken 70g')
-  await expect(page.getByText(/₦\s?270(?:\.00)?/).first()).toBeVisible()
+  const priceRow = page.getByRole('row').filter({ hasText: 'Indomie Chicken 70g' }).first()
+  await expect(priceRow).toBeVisible()
+  await expect(priceRow).toContainText(nairaPattern(price))
 
-  await receiveStock(page, 'Ventolin Inhaler 100mcg', 5)
+  const sellable = await receiveStock(page, 'Ventolin Inhaler 100mcg', 5)
   await clickNav(page, 'Counter')
   await searchCounter(page, 'Ventolin Inhaler 100mcg')
-  await expect(page.getByText(/5\s*(?:available|in stock)/i).first()).toBeVisible()
-  await expect(page.getByRole('button', { name: /add/i }).first()).toBeEnabled()
+  const stockRow = page.getByRole('row').filter({ hasText: 'Ventolin Inhaler 100mcg' }).first()
+  await expect(stockRow).toBeVisible()
+  await expect(stockRow).toContainText(new RegExp(`${sellable}\\s*available`, 'i'))
+  await expect(stockRow.getByRole('button', { name: /add/i })).toBeEnabled()
+  expect(pageLoads).toBe(0)
 })
