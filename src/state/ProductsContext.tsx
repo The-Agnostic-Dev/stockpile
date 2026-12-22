@@ -16,8 +16,8 @@ interface ProductsState {
 const ProductsContext = createContext<ProductsState | null>(null)
 
 /**
- * The whole catalogue, loaded once after sign-in so the counter can search
- * instantly while a customer is waiting.
+ * The whole catalogue, loaded after sign-in and refreshed on window focus so
+ * the counter can search current prices and stock while a customer is waiting.
  */
 export function ProductsProvider({ children }: { children: ReactNode }) {
   const { staff } = useAuth()
@@ -38,7 +38,11 @@ export function ProductsProvider({ children }: { children: ReactNode }) {
   }, [])
 
   useEffect(() => {
-    if (staff) void refresh()
+    if (!staff) return
+    void refresh()
+    const onFocus = () => void refresh()
+    window.addEventListener('focus', onFocus)
+    return () => window.removeEventListener('focus', onFocus)
   }, [staff, refresh])
 
   const value = useMemo(() => ({ products, loading, error, refresh }), [products, loading, error, refresh])
