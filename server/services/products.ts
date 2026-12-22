@@ -73,7 +73,7 @@ export function listProducts(db: DB, { q = '', category = '', offset = 0 }: Prod
   return {
     items: rows.slice(0, PRODUCTS_PAGE_SIZE),
     total,
-    nextOffset: hasMore ? offset + rows.length : null,
+    nextOffset: hasMore ? offset + PRODUCTS_PAGE_SIZE : null,
   }
 }
 

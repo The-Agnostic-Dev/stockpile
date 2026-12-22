@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { openDb } from '../db.ts'
+import { seedDemo } from '../seed.ts'
 import { createProduct, listProducts, PRODUCTS_PAGE_SIZE, validateProductInput } from './products.ts'
+import type { Product } from './products.ts'
 
 describe('products', () => {
   it('lists the first page alphabetically with the total', () => {
@@ -24,6 +26,30 @@ describe('products', () => {
     expect(page.items).toHaveLength(PRODUCTS_PAGE_SIZE)
     expect(page.total).toBe(PRODUCTS_PAGE_SIZE + 5)
     expect(page.nextOffset).not.toBeNull()
+  })
+
+  it('pages through the whole catalogue without dropping products', () => {
+    const db = openDb(':memory:')
+    seedDemo(db)
+
+    const items: Product[] = []
+    let offset: number | null = 0
+    let total = 0
+    while (offset !== null) {
+      const page = listProducts(db, { offset })
+      total = page.total
+      items.push(...page.items)
+      offset = page.nextOffset
+    }
+
+    const names = items.map((p) => p.name)
+    expect(names).toContain('Ibuprofen 400mg Tablets')
+    expect(names).toContain('Vaseline Petroleum Jelly 100ml')
+    expect(items).toHaveLength(total)
+    expect(new Set(items.map((p) => p.id)).size).toBe(items.length)
+
+    const search = listProducts(db, { q: 'Ibuprofen' })
+    expect(search.items.map((p) => p.name)).toContain('Ibuprofen 400mg Tablets')
   })
 
   it('validates product details', () => {
