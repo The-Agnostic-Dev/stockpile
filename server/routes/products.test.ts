@@ -5,13 +5,13 @@ import { signIn } from '../services/staff.ts'
 import { createProduct, getProduct, validateProductInput } from '../services/products.ts'
 
 function setup() {
-  const db = emptyShop()
+  const { db } = emptyShop()
   const api = createApi(db)
   const manager = db
-    .prepare("SELECT id FROM staff WHERE role = 'manager' LIMIT 1")
-    .get() as { id: number } | undefined
+    .prepare("SELECT id, pin FROM staff WHERE role = 'manager' LIMIT 1")
+    .get() as { id: number; pin: string } | undefined
   const staffId = manager ? manager.id : 1
-  const session = signIn(db, staffId, '1357')
+  const session = signIn(db, staffId, manager ? manager.pin : '')
   const token = session?.token ?? ''
   const productId = createProduct(
     db,
