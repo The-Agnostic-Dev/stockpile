@@ -1,13 +1,55 @@
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { openDb, resetDb, type DB } from '../../server/db.ts'
 import { addDays, shopDate } from '../../server/lib/dates.ts'
-import { counterCatalogue, updateProduct } from '../../server/services/products.ts'
+import { updateProduct, type CounterProduct } from '../../server/services/products.ts'
+import * as catalogueState from './ProductsContext'
+
+const testState = vi.hoisted(() => ({ db: null as unknown as DB }))
+
+vi.mock('../api/client', () => {
+  const load = async () => {
+    const { counterCatalogue } = await import('../../server/services/products.ts')
+    return counterCatalogue(testState.db)
+  }
+  return {
+    counterCatalogue: load,
+    getCounterCatalogue: load,
+    fetchCounterCatalogue: load,
+    api: {
+      counterCatalogue: load,
+      getCounterCatalogue: load,
+      fetchCounterCatalogue: load,
+    },
+    default: {
+      counterCatalogue: load,
+      getCounterCatalogue: load,
+      fetchCounterCatalogue: load,
+    },
+  }
+})
+
+type CatalogueStore = {
+  refreshCatalogue: () => Promise<void>
+  getCatalogue: () => CounterProduct[]
+}
+
+function counterStore(): CatalogueStore {
+  const candidate = catalogueState as unknown as Partial<CatalogueStore>
+  if (typeof candidate.refreshCatalogue !== 'function' || typeof candidate.getCatalogue !== 'function') {
+    throw new Error('the counter catalogue cannot be reloaded')
+  }
+  return candidate as CatalogueStore
+}
 
 /** A fresh, empty shop database so each test starts from a known state. */
 function emptyShop(): DB {
   const db = openDb(':memory:')
   resetDb(db)
   return db
+}
+
+function addManager(db: DB) {
+  db.prepare('INSERT INTO staff (id, name, role, pin) VALUES (1, ?, ?, ?)').run('Tunde Bello', 'manager', '1357')
 }
 
 function addProduct(db: DB, priceKobo: number): number {
@@ -27,11 +69,19 @@ function receiveStock(db: DB, productId: number, qty: number) {
 }
 
 describe('counter catalogue freshness', () => {
-  it('shows the price saved on the product page after the catalogue is reloaded', () => {
+  beforeEach(() => {
     const db = emptyShop()
-    const id = addProduct(db, 30000)
+    addManager(db)
+    testState.db = db
+  })
 
-    expect(counterCatalogue(db).find((p) => p.id === id)?.priceKobo).toBe(30000)
+  it('shows the price saved on the product page after the counter catalogue is reloaded', async () => {
+    const db = testState.db
+    const id = addProduct(db, 25000)
+    const counter = counterStore()
+
+    await counter.refreshCatalogue()
+    expect(counter.getCatalogue().find((p) => p.id === id)?.priceKobo).toBe(25000)
 
     updateProduct(db, id, {
       sku: 'IND-70',
@@ -41,17 +91,21 @@ describe('counter catalogue freshness', () => {
       reorderLevel: 40,
     })
 
-    expect(counterCatalogue(db).find((p) => p.id === id)?.priceKobo).toBe(27000)
+    await counter.refreshCatalogue()
+    expect(counter.getCatalogue().find((p) => p.id === id)?.priceKobo).toBe(27000)
   })
 
-  it('shows received stock as sellable after the catalogue is reloaded', () => {
-    const db = emptyShop()
+  it('shows received stock as sellable after the counter catalogue is reloaded', async () => {
+    const db = testState.db
     const id = addProduct(db, 25000)
+    const counter = counterStore()
 
-    expect(counterCatalogue(db).find((p) => p.id === id)?.sellable).toBe(0)
+    await counter.refreshCatalogue()
+    expect(counter.getCatalogue().find((p) => p.id === id)?.sellable).toBe(0)
 
     receiveStock(db, id, 5)
 
-    expect(counterCatalogue(db).find((p) => p.id === id)?.sellable).toBe(5)
+    await counter.refreshCatalogue()
+    expect(counter.getCatalogue().find((p) => p.id === id)?.sellable).toBe(5)
   })
 })
