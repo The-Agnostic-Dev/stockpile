@@ -16,7 +16,8 @@ const testState = vi.hoisted(() => ({
   active: null as HookSession | null,
 }))
 
-vi.mock('react', () => {
+vi.mock('react', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('react')>()
   const session = () => {
     if (!testState.active) throw new Error('hook used outside a test render')
     return testState.active
@@ -25,6 +26,7 @@ vi.mock('react', () => {
     !before || !after || before.length !== after.length || after.some((value, index) => !Object.is(value, before[index]))
 
   return {
+    ...actual,
     createContext: (initialValue: unknown) => ({ __context: true, current: initialValue }),
     use: (context: { current: unknown }) => context.current,
     useState: (initialValue: unknown) => {
