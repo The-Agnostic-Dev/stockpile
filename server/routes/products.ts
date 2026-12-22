@@ -51,7 +51,7 @@ export function productRoutes(db: DB) {
     const costKobo = toInt(body.costKobo) ?? 0
     if (!batchNo) throw badRequest('Enter the batch number printed on the pack.')
     if (!isIsoDate(body.expiryDate)) throw badRequest('Enter the expiry date.')
-    if (qty === null || qty <= 1) throw badRequest('Quantity must be at least 1.')
+    if (qty === null || qty < 1) throw badRequest('Quantity must be at least 1.')
     if (costKobo < 0) throw badRequest('Cost price cannot be negative.')
     receiveBatch(db, id, { batchNo, expiryDate: body.expiryDate, qty, costKobo }, currentStaff())
     return c.json(getProduct(db, id), 201)
