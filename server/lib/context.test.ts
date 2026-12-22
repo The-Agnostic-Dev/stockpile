@@ -1,30 +1,136 @@
-import { describe, expect, it } from 'vitest'
+import { beforeAll, describe, expect, it } from 'vitest'
 import { currentStaff, setCurrentStaff } from './context.ts'
-import type { Staff } from '../services/staff.ts'
-
-const bisi: Staff = { id: 3, name: 'Bisi Adewale', role: 'counter' }
-const musa: Staff = { id: 4, name: 'Musa Ibrahim', role: 'counter' }
-const tunde: Staff = { id: 2, name: 'Tunde Bello', role: 'manager' }
+import { openDb } from '../db.ts'
+import { seedDemo } from '../seed.ts'
+import { signIn } from '../services/staff.ts'
+import { createApi } from '../app.ts'
+import { addDays, shopDate } from './dates.ts'
 
 const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
 
-describe('request staff context', () => {
-  it('overlapping requests keep their own signed-in staff', async () => {
-    const seen: string[] = []
+interface CashierTotal {
+  name: string
+  count: number
+  totalKobo: number
+}
 
-    async function handleRequest(staff: Staff, delay: number) {
-      setCurrentStaff(staff)
-      await wait(delay)
-      seen.push(currentStaff().name)
+interface DailyReport {
+  byCashier: CashierTotal[]
+}
+
+function requestHeaders(token: string) {
+  return {
+    'Content-Type': 'application/json',
+    Cookie: `session=${token}; token=${token}; staff=${token}; stockpile_session=${token}`,
+    Authorization: `Bearer ${token}`,
+  }
+}
+
+function delayedJsonRequest(path: string, body: unknown, token: string, delayMs: number) {
+  const encoder = new TextEncoder()
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      setTimeout(() => {
+        controller.enqueue(encoder.encode(JSON.stringify(body)))
+        controller.close()
+      }, delayMs)
+    },
+  })
+  return new Request(`http://localhost${path}`, {
+    method: 'POST',
+    headers: requestHeaders(token),
+    body: stream,
+    duplex: 'half',
+  } as unknown as RequestInit)
+}
+
+describe('request staff context', () => {
+  let db: ReturnType<typeof openDb>
+  let app: ReturnType<typeof createApi>
+  let bisiToken: string
+  let musaToken: string
+  let tundeToken: string
+  let ownerToken: string
+  let evaProductId: number
+  let today: string
+
+  beforeAll(() => {
+    db = openDb(':memory:')
+    seedDemo(db)
+    app = createApi(db)
+
+    bisiToken = signIn(db, 3, '2468')!.token
+    musaToken = signIn(db, 4, '1122')!.token
+    tundeToken = signIn(db, 2, '1357')!.token
+    ownerToken = signIn(db, 1, '2580')!.token
+
+    const eva = db.prepare('SELECT id FROM products WHERE sku = ?').get('EVA-75') as
+      | { id: number }
+      | undefined
+    if (!eva) throw new Error('EVA-75 is missing from the seed data')
+    evaProductId = eva.id
+    today = shopDate()
+  })
+
+  it('overlapping requests keep their own signed-in staff', async () => {
+    const reportBefore = await getReport()
+
+    const saleBody = {
+      items: [{ productId: evaProductId, quantity: 1 }],
+      paymentMethod: 'cash',
+    }
+    const receiptBody = {
+      productId: evaProductId,
+      quantity: 12,
+      expiryDate: addDays(today, 365),
     }
 
-    await Promise.all([
-      handleRequest(bisi, 40),
-      handleRequest(musa, 20),
-      handleRequest(tunde, 10),
+    const tundeReceipt = app.request(
+      delayedJsonRequest('/api/stock/receipts', receiptBody, tundeToken, 80),
+    )
+    await wait(5)
+    const bisiSale = app.request(delayedJsonRequest('/api/sales', saleBody, bisiToken, 40))
+    await wait(5)
+    const musaSale = app.request(delayedJsonRequest('/api/sales', saleBody, musaToken, 20))
+
+    const [receiptResponse, bisiResponse, musaResponse] = await Promise.all([
+      tundeReceipt,
+      bisiSale,
+      musaSale,
     ])
 
-    expect(seen.sort()).toEqual(['Bisi Adewale', 'Musa Ibrahim', 'Tunde Bello'])
+    expect(bisiResponse.status).toBe(200)
+    expect(musaResponse.status).toBe(200)
+    expect(receiptResponse.status).toBe(200)
+
+    const [bisiReceipt, musaReceipt] = await Promise.all([
+      bisiResponse.text(),
+      musaResponse.text(),
+    ])
+    expect(bisiReceipt).toContain('Bisi Adewale')
+    expect(musaReceipt).toContain('Musa Ibrahim')
+
+    const batch = db
+      .prepare(
+        'SELECT s.name AS received_by FROM batches b JOIN staff s ON s.id = b.received_by WHERE b.product_id = ? ORDER BY b.id DESC LIMIT 1',
+      )
+      .get(evaProductId) as { received_by: string } | undefined
+    expect(batch?.received_by).toBe('Tunde Bello')
+
+    const reportAfter = await getReport()
+    const bisiBefore = cashierTotal(reportBefore, 'Bisi Adewale')
+    const musaBefore = cashierTotal(reportBefore, 'Musa Ibrahim')
+
+    expect(cashierTotal(reportAfter, 'Bisi Adewale')).toMatchObject({
+      name: 'Bisi Adewale',
+      count: bisiBefore.count + 1,
+      totalKobo: bisiBefore.totalKobo + 20000,
+    })
+    expect(cashierTotal(reportAfter, 'Musa Ibrahim')).toMatchObject({
+      name: 'Musa Ibrahim',
+      count: musaBefore.count + 1,
+      totalKobo: musaBefore.totalKobo + 20000,
+    })
   })
 
   it('throws when nobody is signed in', () => {
@@ -32,4 +138,16 @@ describe('request staff context', () => {
 
     expect(() => currentStaff()).toThrow('Please sign in again.')
   })
+
+  function cashierTotal(report: DailyReport, name: string): CashierTotal {
+    return report.byCashier.find((row) => row.name === name) ?? { name, count: 0, totalKobo: 0 }
+  }
+
+  async function getReport(): Promise<DailyReport> {
+    const response = await app.request(`/api/reports/daily?date=${today}`, {
+      headers: requestHeaders(ownerToken),
+    })
+    expect(response.status).toBe(200)
+    return (await response.json()) as DailyReport
+  }
 })
