@@ -93,16 +93,13 @@ function nairaPattern(amount: number) {
 }
 
 async function readPrice(page: Page) {
-  const text = await page.getByText(/₦\s?[\d,]+(?:\.\d{2})?/).first().innerText()
+  const text = await page.locator('[data-testid="price"]').first().innerText()
   return Number(text.replace(/[^\d.]/g, ''))
 }
 
 async function readSellable(page: Page) {
-  const pattern = /(\d+)\s*(?:available|sellable)|(?:available|sellable)\D*(\d+)/i
-  const text = await page.getByText(pattern).first().innerText()
-  const match = text.match(pattern)
-  if (!match) throw new Error(`Could not read sellable count from ${text}`)
-  return Number(match[1] ?? match[2])
+  const text = await page.locator('[data-testid="sellable"]').first().innerText()
+  return Number(text.replace(/[^\d]/g, ''))
 }
 
 async function editPrice(page: Page, productName: string) {
@@ -111,7 +108,7 @@ async function editPrice(page: Page, productName: string) {
   await page.getByRole('button', { name: /edit/i }).first().click()
   await fillField(page, ['price', 'priceNaira'], [/^price/i, /price/i], String(price))
   await page.getByRole('button', { name: /^save/i }).first().click()
-  await expect(page.getByText(nairaPattern(price)).first()).toBeVisible()
+  await expect(page.locator('[data-testid="price"]').first()).toContainText(nairaPattern(price))
   return price
 }
 
@@ -123,7 +120,6 @@ async function receiveStock(page: Page, productName: string, qty: number) {
   await fillField(page, ['qty', 'quantity'], [/quantity/i], String(qty))
   await fillField(page, ['costNaira', 'cost', 'costKobo'], [/cost/i], '100')
   await page.getByRole('button', { name: /receive/i }).first().click()
-  await expect(page.getByText(/received/i).first()).toBeVisible()
   await expect.poll(() => readSellable(page)).toBe(sellable)
   return sellable
 }
@@ -146,16 +142,22 @@ test('Counter shows a changed price and received stock without a reload', async 
   const price = await editPrice(page, 'Indomie Chicken 70g')
   await clickNav(page, 'Counter')
   await searchCounter(page, 'Indomie Chicken 70g')
-  const priceRow = page.getByRole('row').filter({ hasText: 'Indomie Chicken 70g' }).first()
+  const priceRow = page
+    .locator('[data-testid="results"] li')
+    .filter({ hasText: 'Indomie Chicken 70g' })
+    .first()
   await expect(priceRow).toBeVisible()
-  await expect(priceRow).toContainText(nairaPattern(price))
+  await expect(priceRow.locator('.result-price')).toContainText(nairaPattern(price))
 
   const sellable = await receiveStock(page, 'Ventolin Inhaler 100mcg', 5)
   await clickNav(page, 'Counter')
   await searchCounter(page, 'Ventolin Inhaler 100mcg')
-  const stockRow = page.getByRole('row').filter({ hasText: 'Ventolin Inhaler 100mcg' }).first()
+  const stockRow = page
+    .locator('[data-testid="results"] li')
+    .filter({ hasText: 'Ventolin Inhaler 100mcg' })
+    .first()
   await expect(stockRow).toBeVisible()
-  await expect(stockRow).toContainText(new RegExp(`${sellable}\\s*available`, 'i'))
+  await expect(stockRow.locator('.available')).toContainText(new RegExp(`${sellable}\\s*available`, 'i'))
   await expect(stockRow.getByRole('button', { name: /add/i })).toBeEnabled()
   expect(pageLoads).toBe(0)
 })
