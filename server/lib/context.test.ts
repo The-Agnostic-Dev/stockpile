@@ -74,22 +74,23 @@ describe('request staff context', () => {
     const reportBefore = await getReport()
 
     const saleBody = {
-      items: [{ productId: evaProductId, quantity: 1 }],
       paymentMethod: 'cash',
+      lines: [{ productId: evaProductId, qty: 1 }],
     }
     const receiptBody = {
-      productId: evaProductId,
-      quantity: 12,
+      batchNo: 'EVA-75-TEST',
       expiryDate: addDays(today, 365),
+      qty: 12,
+      costKobo: 15000,
     }
 
     const tundeReceipt = app.request(
-      delayedJsonRequest('/api/stock/receipts', receiptBody, tundeToken, 80),
+      delayedJsonRequest(`/products/${evaProductId}/batches`, receiptBody, tundeToken, 80),
     )
     await wait(5)
-    const bisiSale = app.request(delayedJsonRequest('/api/sales', saleBody, bisiToken, 40))
+    const bisiSale = app.request(delayedJsonRequest('/sales', saleBody, bisiToken, 40))
     await wait(5)
-    const musaSale = app.request(delayedJsonRequest('/api/sales', saleBody, musaToken, 20))
+    const musaSale = app.request(delayedJsonRequest('/sales', saleBody, musaToken, 20))
 
     const [receiptResponse, bisiResponse, musaResponse] = await Promise.all([
       tundeReceipt,
