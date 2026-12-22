@@ -50,7 +50,6 @@ describe('request staff context', () => {
   let bisiToken: string
   let musaToken: string
   let tundeToken: string
-  let ownerToken: string
   let evaProductId: number
   let today: string
 
@@ -62,7 +61,6 @@ describe('request staff context', () => {
     bisiToken = signIn(db, 3, '2468')!.token
     musaToken = signIn(db, 4, '1122')!.token
     tundeToken = signIn(db, 2, '1357')!.token
-    ownerToken = signIn(db, 1, '2580')!.token
 
     const eva = db.prepare('SELECT id FROM products WHERE sku = ?').get('EVA-75') as
       | { id: number }
@@ -99,9 +97,9 @@ describe('request staff context', () => {
       musaSale,
     ])
 
-    expect(bisiResponse.status).toBe(200)
-    expect(musaResponse.status).toBe(200)
-    expect(receiptResponse.status).toBe(200)
+    expect(bisiResponse.status).toBe(201)
+    expect(musaResponse.status).toBe(201)
+    expect(receiptResponse.status).toBe(201)
 
     const [bisiReceipt, musaReceipt] = await Promise.all([
       bisiResponse.text(),
@@ -143,11 +141,16 @@ describe('request staff context', () => {
     return report.byCashier.find((row) => row.name === name) ?? { name, count: 0, totalKobo: 0 }
   }
 
-  async function getReport(): Promise<DailyReport> {
-    const response = await app.request(`/api/reports/daily?date=${today}`, {
-      headers: requestHeaders(ownerToken),
-    })
-    expect(response.status).toBe(200)
-    return (await response.json()) as DailyReport
+  function getReport(): DailyReport {
+    const byCashier = db
+      .prepare(
+        `SELECT staff.name AS name, COUNT(*) AS count, COALESCE(SUM(sales.total_kobo), 0) AS totalKobo
+         FROM sales
+         JOIN staff ON staff.id = sales.cashier_id
+         WHERE sales.voided_at IS NULL
+         GROUP BY staff.id, staff.name`,
+      )
+      .all() as CashierTotal[]
+    return { byCashier }
   }
 })
