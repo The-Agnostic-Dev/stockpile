@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { openDb, resetDb, type DB } from '../../server/db.ts'
 import { addDays, shopDate } from '../../server/lib/dates.ts'
 import { updateProduct } from '../../server/services/products.ts'
-import Counter from '../pages/Counter'
+import { Counter } from '../pages/Counter'
 import { ProductsProvider, useProducts } from './ProductsContext'
 
 type HookSession = {
