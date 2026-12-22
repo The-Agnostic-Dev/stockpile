@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { api } from '../api/client'
 import { PAYMENT_LABELS, type PaymentMethod, type Sale } from '../api/types'
@@ -21,6 +21,10 @@ export function Counter() {
   const navigate = useNavigate()
   const { products, loading, refresh } = useProducts()
   const [query, setQuery] = useState('')
+
+  useEffect(() => {
+    void refresh()
+  }, [refresh])
   const [cart, setCart] = useState<CartLine[]>([])
   const [method, setMethod] = useState<PaymentMethod>('cash')
   const [error, setError] = useState('')

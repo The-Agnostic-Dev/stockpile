@@ -6,7 +6,7 @@ import { formatDateTime, formatDay } from '../lib/dates'
 import { useProducts } from '../state/ProductsContext'
 
 export function Adjustments() {
-  const { products } = useProducts()
+  const { products, refresh } = useProducts()
   const [history, setHistory] = useState<Adjustment[]>([])
   const [reasons, setReasons] = useState<string[]>([])
   const [productId, setProductId] = useState('')
@@ -57,6 +57,7 @@ export function Adjustments() {
       setNote('')
       loadHistory()
       api<ProductDetail>(`/products/${productId}`).then(setProduct)
+      await refresh()
     } catch (err) {
       setError((err as Error).message)
     }

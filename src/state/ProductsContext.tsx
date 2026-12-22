@@ -1,10 +1,10 @@
-import { createContext, use, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { createContext, use, useCallback, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { api } from '../api/client'
 import type { CounterProduct } from '../api/types'
-import { searchText, type Searchable } from '../lib/search'
+import { createCatalogueStore, type CatalogueItem } from './catalogue'
 import { useAuth } from './AuthContext'
 
-export type CatalogueItem = CounterProduct & Searchable
+export type { CatalogueItem } from './catalogue'
 
 interface ProductsState {
   products: CatalogueItem[]
@@ -21,27 +21,31 @@ const ProductsContext = createContext<ProductsState | null>(null)
  */
 export function ProductsProvider({ children }: { children: ReactNode }) {
   const { staff } = useAuth()
-  const [products, setProducts] = useState<CatalogueItem[]>([])
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
+  const [store] = useState(() => createCatalogueStore(() => api<CounterProduct[]>('/products/catalogue')))
+  const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot)
 
-  const refresh = useCallback(async () => {
-    try {
-      const rows = await api<CounterProduct[]>('/products/catalogue')
-      setProducts(rows.map((p) => ({ ...p, searchText: searchText(p.name, p.sku) })))
-      setError(null)
-    } catch (err) {
-      setError((err as Error).message)
-    } finally {
-      setLoading(false)
-    }
-  }, [])
+  const refresh = useCallback(() => store.refresh(), [store])
 
   useEffect(() => {
-    if (staff) void refresh()
-  }, [staff, refresh])
+    if (staff) void store.refresh()
+  }, [staff, store])
 
-  const value = useMemo(() => ({ products, loading, error, refresh }), [products, loading, error, refresh])
+  useEffect(() => {
+    function refreshWhenVisible() {
+      if (document.visibilityState === 'visible') void store.refresh()
+    }
+    window.addEventListener('focus', refreshWhenVisible)
+    document.addEventListener('visibilitychange', refreshWhenVisible)
+    return () => {
+      window.removeEventListener('focus', refreshWhenVisible)
+      document.removeEventListener('visibilitychange', refreshWhenVisible)
+    }
+  }, [store])
+
+  const value = useMemo(
+    () => ({ products: snapshot.products, loading: snapshot.loading, error: snapshot.error, refresh }),
+    [snapshot, refresh],
+  )
   return <ProductsContext value={value}>{children}</ProductsContext>
 }
 
