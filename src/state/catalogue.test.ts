@@ -63,7 +63,32 @@ vi.mock('react', () => {
       }
       return (current.slots[index] as { value: unknown }).value
     },
+    useSyncExternalStore: (subscribe: (listener: () => void) => () => void, getSnapshot: () => unknown) => {
+      const current = session()
+      const index = current.cursor++
+      if (!(index in current.slots)) {
+        current.slots[index] = {
+          snapshot: getSnapshot(),
+          unsubscribe: subscribe(() => {
+            ;(current.slots[index] as { snapshot: unknown }).snapshot = getSnapshot()
+          }),
+        }
+      }
+      const state = current.slots[index] as { snapshot: unknown }
+      state.snapshot = getSnapshot()
+      return state.snapshot
+    },
   }
+})
+
+vi.stubGlobal('window', {
+  addEventListener: vi.fn(),
+  removeEventListener: vi.fn(),
+})
+vi.stubGlobal('document', {
+  visibilityState: 'visible',
+  addEventListener: vi.fn(),
+  removeEventListener: vi.fn(),
 })
 
 vi.mock('react/jsx-runtime', () => {
