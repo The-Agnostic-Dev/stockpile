@@ -43,7 +43,7 @@ jobs:
         run: |
           npm install --no-save @playwright/test@1
           npx playwright install --with-deps chromium
-          (npx vite preview --port 3000 --strictPort > /tmp/app.log 2>&1 &)
+          (PORT=3000 npm run start > /tmp/app.log 2>&1 &)
           for i in $(seq 1 60); do curl -sf -o /dev/null http://localhost:3000 && break; sleep 2; done
           TAD_QA_BASE_URL=http://localhost:3000 npx playwright test tad-qa --reporter=line || { echo "--- app log ---"; tail -n 80 /tmp/app.log; exit 1; }
   browser:
