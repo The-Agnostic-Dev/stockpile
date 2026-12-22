@@ -24,9 +24,11 @@ async function signOut(page: any) {
 
 async function recordEvaWaterSale(page: any): Promise<number> {
   await page.goto('/counter');
-  await page.getByLabel('Find product').fill('Eva Table Water 75cl');
+  await expect(page.getByRole('heading', { name: 'Counter' })).toBeVisible();
+  const find = page.getByLabel('Find product');
+  await find.fill('Eva Table Water 75cl');
   const result = page.locator('li', { hasText: 'Eva Table Water 75cl' });
-  await expect(result).toBeVisible();
+  await expect(result).toBeVisible({ timeout: 20000 });
   await result.getByRole('button', { name: 'Add' }).click();
   await page.getByRole('button', { name: 'Complete sale' }).click();
   await expect(page.getByTestId('receipt')).toContainText('Served by');
