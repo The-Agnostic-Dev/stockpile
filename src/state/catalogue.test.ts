@@ -1,44 +1,121 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { openDb, resetDb, type DB } from '../../server/db.ts'
 import { addDays, shopDate } from '../../server/lib/dates.ts'
-import { updateProduct, type CounterProduct } from '../../server/services/products.ts'
-import * as catalogueState from './ProductsContext'
+import { updateProduct } from '../../server/services/products.ts'
+import Counter from '../pages/Counter'
+import { ProductsProvider, useProducts } from './ProductsContext'
 
-const testState = vi.hoisted(() => ({ db: null as unknown as DB }))
+type HookSession = {
+  slots: unknown[]
+  cursor: number
+  effects: (() => unknown)[]
+}
 
-vi.mock('../api/client', () => {
-  const load = async () => {
-    const { counterCatalogue } = await import('../../server/services/products.ts')
-    return counterCatalogue(testState.db)
+const testState = vi.hoisted(() => ({
+  db: null as unknown as DB,
+  active: null as HookSession | null,
+}))
+
+vi.mock('react', () => {
+  const session = () => {
+    if (!testState.active) throw new Error('hook used outside a test render')
+    return testState.active
   }
+  const changed = (before: unknown[] | undefined, after: unknown[] | undefined) =>
+    !before || !after || before.length !== after.length || after.some((value, index) => !Object.is(value, before[index]))
+
   return {
-    counterCatalogue: load,
-    getCounterCatalogue: load,
-    fetchCounterCatalogue: load,
-    api: {
-      counterCatalogue: load,
-      getCounterCatalogue: load,
-      fetchCounterCatalogue: load,
+    createContext: (initialValue: unknown) => ({ __context: true, current: initialValue }),
+    use: (context: { current: unknown }) => context.current,
+    useState: (initialValue: unknown) => {
+      const current = session()
+      const index = current.cursor++
+      if (!(index in current.slots)) {
+        current.slots[index] = typeof initialValue === 'function' ? initialValue() : initialValue
+      }
+      const setValue = (value: unknown) => {
+        current.slots[index] = typeof value === 'function' ? value(current.slots[index]) : value
+      }
+      return [current.slots[index], setValue]
     },
-    default: {
-      counterCatalogue: load,
-      getCounterCatalogue: load,
-      fetchCounterCatalogue: load,
+    useEffect: (effect: () => unknown, dependencies: unknown[]) => {
+      const current = session()
+      const index = current.cursor++
+      const previous = current.slots[index] as { dependencies: unknown[] } | undefined
+      if (changed(previous?.dependencies, dependencies)) current.effects.push(effect)
+      current.slots[index] = { dependencies }
+    },
+    useMemo: (factory: () => unknown, dependencies: unknown[]) => {
+      const current = session()
+      const index = current.cursor++
+      const previous = current.slots[index] as { dependencies: unknown[]; value: unknown } | undefined
+      if (!previous || changed(previous.dependencies, dependencies)) {
+        current.slots[index] = { dependencies, value: factory() }
+      }
+      return (current.slots[index] as { value: unknown }).value
+    },
+    useCallback: (callback: unknown, dependencies: unknown[]) => {
+      const current = session()
+      const index = current.cursor++
+      const previous = current.slots[index] as { dependencies: unknown[]; value: unknown } | undefined
+      if (!previous || changed(previous.dependencies, dependencies)) {
+        current.slots[index] = { dependencies, value: callback }
+      }
+      return (current.slots[index] as { value: unknown }).value
     },
   }
 })
 
-type CatalogueStore = {
-  refreshCatalogue: () => Promise<void>
-  getCatalogue: () => CounterProduct[]
+vi.mock('react/jsx-runtime', () => {
+  const element = (type: unknown, props: { value?: unknown }) => {
+    if (typeof type === 'object' && type !== null && '__context' in type) {
+      ;(type as { current: unknown }).current = props.value
+    }
+    return { type, props }
+  }
+  return { jsx: element, jsxs: element, Fragment: Symbol('Fragment') }
+})
+
+vi.mock('./AuthContext', () => ({
+  useAuth: () => ({ staff: { id: 1, name: 'Tunde Bello', role: 'manager' } }),
+}))
+
+vi.mock('react-router', () => ({
+  useNavigate: () => () => {},
+}))
+
+vi.mock('../api/client', () => ({
+  api: async (path: string) => {
+    if (path !== '/products/catalogue') throw new Error(`Unexpected test request: ${path}`)
+    const { counterCatalogue } = await import('../../server/services/products.ts')
+    return counterCatalogue(testState.db)
+  },
+}))
+
+function hookSession(): HookSession {
+  return { slots: [], cursor: 0, effects: [] }
 }
 
-function counterStore(): CatalogueStore {
-  const candidate = catalogueState as unknown as Partial<CatalogueStore>
-  if (typeof candidate.refreshCatalogue !== 'function' || typeof candidate.getCatalogue !== 'function') {
-    throw new Error('the counter catalogue cannot be reloaded')
+async function renderComponent<Props>(Component: (props: Props) => unknown, props: Props, current: HookSession) {
+  testState.active = current
+  current.cursor = 0
+  try {
+    Component(props)
+  } finally {
+    testState.active = null
   }
-  return candidate as CatalogueStore
+  const effects = current.effects.splice(0)
+  for (const effect of effects) await effect()
+  await new Promise((resolve) => setTimeout(resolve, 0))
+}
+
+async function openCounter(provider: HookSession) {
+  const counter = hookSession()
+  await renderComponent(ProductsProvider, { children: null }, provider)
+  await renderComponent(Counter, {}, counter)
+  await renderComponent(ProductsProvider, { children: null }, provider)
+  await renderComponent(Counter, {}, counter)
+  return useProducts().products
 }
 
 /** A fresh, empty shop database so each test starts from a known state. */
@@ -78,10 +155,10 @@ describe('counter catalogue freshness', () => {
   it('shows the price saved on the product page after the counter catalogue is reloaded', async () => {
     const db = testState.db
     const id = addProduct(db, 25000)
-    const counter = counterStore()
+    const provider = hookSession()
 
-    await counter.refreshCatalogue()
-    expect(counter.getCatalogue().find((p) => p.id === id)?.priceKobo).toBe(25000)
+    const initial = await openCounter(provider)
+    expect(initial.find((product) => product.id === id)?.priceKobo).toBe(25000)
 
     updateProduct(db, id, {
       sku: 'IND-70',
@@ -91,21 +168,21 @@ describe('counter catalogue freshness', () => {
       reorderLevel: 40,
     })
 
-    await counter.refreshCatalogue()
-    expect(counter.getCatalogue().find((p) => p.id === id)?.priceKobo).toBe(27000)
+    const reopened = await openCounter(provider)
+    expect(reopened.find((product) => product.id === id)?.priceKobo).toBe(27000)
   })
 
   it('shows received stock as sellable after the counter catalogue is reloaded', async () => {
     const db = testState.db
     const id = addProduct(db, 25000)
-    const counter = counterStore()
+    const provider = hookSession()
 
-    await counter.refreshCatalogue()
-    expect(counter.getCatalogue().find((p) => p.id === id)?.sellable).toBe(0)
+    const initial = await openCounter(provider)
+    expect(initial.find((product) => product.id === id)?.sellable).toBe(0)
 
     receiveStock(db, id, 5)
 
-    await counter.refreshCatalogue()
-    expect(counter.getCatalogue().find((p) => p.id === id)?.sellable).toBe(5)
+    const reopened = await openCounter(provider)
+    expect(reopened.find((product) => product.id === id)?.sellable).toBe(5)
   })
 })
