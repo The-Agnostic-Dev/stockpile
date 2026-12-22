@@ -32,7 +32,7 @@ async function receive(
   productId: number,
   qty: number,
 ) {
-  return api.request(`/api/products/${productId}/batches`, {
+  return api.request(`/products/${productId}/batches`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
     body: JSON.stringify({
