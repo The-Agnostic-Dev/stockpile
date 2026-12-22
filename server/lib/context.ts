@@ -10,6 +10,10 @@ export function runWithStaff<T>(staff: Staff, fn: () => T): T {
   return staffContext.run(staff, fn)
 }
 
+export function setCurrentStaff(staff: Staff | null) {
+  staffContext.enterWith(staff ?? undefined)
+}
+
 export function currentStaff(): Staff {
   const staff = staffContext.getStore()
   if (!staff) throw new ApiError(401, 'Please sign in again.')
