@@ -15,7 +15,7 @@ test('Counter shows a changed price and received stock without a reload', async 
   await page.getByLabel('Search products', { exact: true }).fill('Indomie Chicken')
   await page.getByRole('link', { name: 'Indomie Chicken 70g', exact: true }).click()
   await page.getByRole('button', { name: /edit details/i }).click()
-  await page.getByLabel(/price/i).fill('270')
+  await page.getByLabel('Selling price (₦)', { exact: true }).fill('270')
   await page.getByRole('button', { name: /save/i }).click()
   await expect(page.getByRole('button', { name: /edit details/i })).toBeVisible()
   await expect(page.getByText('₦270.00', { exact: true })).toBeVisible()
@@ -41,7 +41,7 @@ test('Counter shows a changed price and received stock without a reload', async 
   await page.getByLabel(/cost/i).fill('4000')
   await page.getByRole('button', { name: /receive/i }).last().click()
   await expect(page.getByText('On hand', { exact: true }).locator('..')).toContainText('5')
-  await expect(page.getByText('Sellable', { exact: true }).locator('..')).toContainText('5')
+  await expect(page.getByTestId('sellable')).toContainText('5')
   await expect(page.getByRole('row', { name: /QA-VENTOLIN-001/ })).toContainText('5')
 
   await page.getByRole('link', { name: 'Counter', exact: true }).click()
