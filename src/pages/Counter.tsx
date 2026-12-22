@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { api } from '../api/client'
 import { PAYMENT_LABELS, type PaymentMethod, type Sale } from '../api/types'
@@ -25,6 +25,10 @@ export function Counter() {
   const [method, setMethod] = useState<PaymentMethod>('cash')
   const [error, setError] = useState('')
   const [submitting, setSubmitting] = useState(false)
+
+  useEffect(() => {
+    void refresh()
+  }, [refresh])
 
   const results = useMemo(
     () => (query.trim() ? products.filter((p) => matchesQuery(p, query)).slice(0, MAX_RESULTS) : []),
