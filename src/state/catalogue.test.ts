@@ -69,7 +69,7 @@ vi.mock('react', () => {
 vi.mock('react/jsx-runtime', () => {
   const element = (type: unknown, props: { value?: unknown }) => {
     if (typeof type === 'object' && type !== null && '__context' in type) {
-      ;(type as { current: unknown }).current = props.value
+      ;(type as unknown as { current: unknown }).current = props.value
     }
     return { type, props }
   }
