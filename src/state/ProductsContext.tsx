@@ -38,7 +38,18 @@ export function ProductsProvider({ children }: { children: ReactNode }) {
   }, [])
 
   useEffect(() => {
-    if (staff) void refresh()
+    if (!staff) return
+    void refresh()
+
+    const reload = () => {
+      if (document.visibilityState === 'visible') void refresh()
+    }
+    window.addEventListener('focus', reload)
+    document.addEventListener('visibilitychange', reload)
+    return () => {
+      window.removeEventListener('focus', reload)
+      document.removeEventListener('visibilitychange', reload)
+    }
   }, [staff, refresh])
 
   const value = useMemo(() => ({ products, loading, error, refresh }), [products, loading, error, refresh])

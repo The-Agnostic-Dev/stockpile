@@ -8,6 +8,7 @@ import { ReceiveStockForm } from '../components/ReceiveStockForm'
 import { daysUntil, formatDateTime, formatDay } from '../lib/dates'
 import { formatNaira } from '../lib/money'
 import { useAuth } from '../state/AuthContext'
+import { useProducts } from '../state/ProductsContext'
 
 function expiryLabel(batch: Batch) {
   const days = daysUntil(batch.expiryDate)
@@ -20,6 +21,7 @@ function expiryLabel(batch: Batch) {
 export function ProductDetail() {
   const { id } = useParams()
   const { canManage } = useAuth()
+  const { refresh } = useProducts()
   const [product, setProduct] = useState<Detail | null>(null)
   const [editing, setEditing] = useState(false)
   const [error, setError] = useState('')
@@ -37,6 +39,7 @@ export function ProductDetail() {
       await api(`/batches/${batch.id}`, { method: 'DELETE' })
       setMessage(`Batch ${batch.batchNo} removed.`)
       load()
+      await refresh()
     } catch (err) {
       setError((err as Error).message)
     }
@@ -71,6 +74,7 @@ export function ProductDetail() {
               setProduct(saved)
               setEditing(false)
               setMessage('Product saved.')
+              await refresh()
             }}
           />
         </div>
@@ -154,6 +158,7 @@ export function ProductDetail() {
               onSubmit={async (values) => {
                 const updated = await api<Detail>(`/products/${product.id}/batches`, { method: 'POST', json: values })
                 setProduct(updated)
+                await refresh()
               }}
             />
           </div>
