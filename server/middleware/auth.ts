@@ -1,5 +1,5 @@
 import type { MiddlewareHandler } from 'hono'
-import { currentStaff, setCurrentStaff } from '../lib/context.ts'
+import { currentStaff, runWithStaff } from '../lib/context.ts'
 import { ApiError } from '../lib/http.ts'
 import { staffForToken, type Role } from '../services/staff.ts'
 
@@ -11,8 +11,7 @@ export function bearerToken(header: string | undefined): string | undefined {
 export const requireStaff: MiddlewareHandler = async (c, next) => {
   const staff = staffForToken(bearerToken(c.req.header('Authorization')))
   if (!staff) return c.json({ error: 'Please sign in again.' }, 401)
-  setCurrentStaff(staff)
-  await next()
+  await runWithStaff(staff, next)
 }
 
 export function requireRole(...roles: Role[]): MiddlewareHandler {

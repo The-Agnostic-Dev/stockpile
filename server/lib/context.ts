@@ -6,8 +6,8 @@ import { ApiError } from './http.ts'
 // so services can stamp sales, adjustments and stock receipts with a name.
 const staffContext = new AsyncLocalStorage<Staff | undefined>()
 
-export function setCurrentStaff(staff: Staff | null) {
-  staffContext.enterWith(staff ?? undefined)
+export function runWithStaff<T>(staff: Staff, fn: () => T): T {
+  return staffContext.run(staff, fn)
 }
 
 export function currentStaff(): Staff {
